@@ -13,6 +13,7 @@
     color: #e8e9ec;
   }
   h1 { font-size: 15px; font-weight: 700; margin: 0 0 4px; }
+  h2 { font-size: 13px; font-weight: 700; margin: 18px 0 4px; }
   p.sub { font-size: 12px; color: #9297a3; margin: 0 0 18px; }
   label { display: block; font-size: 11px; color: #9297a3; margin-bottom: 4px; margin-top: 14px; }
   input, select {
@@ -50,8 +51,8 @@
     cursor: pointer;
   }
   #salvar { background: #e23744; color: #fff; }
-  #testar { background: #262932; color: #e8e9ec; margin-top: 8px; }
-  #detectar, #atualizarImpressoras { background: #262932; color: #e8e9ec; margin-top: 8px; font-size: 12px; padding: 8px; }
+  .secundario { background: #262932; color: #e8e9ec; margin-top: 8px; }
+  .pequeno { font-size: 12px; padding: 8px; }
   button:disabled { opacity: 0.6; cursor: default; }
   #resultadosDeteccao {
     margin-top: 8px;
@@ -71,73 +72,186 @@
   }
   #resultadosDeteccao button:hover { background: #262932; }
   #resultadosDeteccao p { margin: 0; font-size: 12px; color: #9297a3; }
-  #secaoRede, #secaoUsb { display: none; }
-  #secaoRede.visivel, #secaoUsb.visivel { display: block; }
-  #status {
-    margin-top: 18px;
-    padding: 10px 12px;
+  .secao-rede, .secao-usb { display: none; }
+  .secao-rede.visivel, .secao-usb.visivel { display: block; }
+  .impressora-bloco {
+    margin-top: 12px;
+    padding: 12px;
+    border: 1px solid #33353d;
     border-radius: 10px;
+  }
+  .impressora-bloco-topo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .impressora-bloco-topo input { flex: 1; margin: 0; }
+  .dica-token { margin: -4px 0 8px; font-size: 12px; color: #9297a3; min-height: 15px; }
+  .remover {
+    margin: 0;
+    width: auto;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    background: #262932;
+    color: #e2555c;
+  }
+  .status-linha {
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
     background: #1a1c22;
     font-size: 12px;
     display: flex;
     align-items: center;
     gap: 8px;
   }
-  #bolinha { width: 8px; height: 8px; border-radius: 50%; background: #666; flex-shrink: 0; }
+  .bolinha { width: 8px; height: 8px; border-radius: 50%; background: #666; flex-shrink: 0; }
   #mensagem { margin-top: 10px; font-size: 12px; min-height: 16px; }
   .ok { color: #4caf7d; }
   .erro { color: #e2555c; }
+  .status-linha-topo { margin-top: 0; margin-bottom: 18px; }
+  .cartao {
+    margin-top: 16px;
+    padding: 14px;
+    border: 1px solid #262932;
+    border-radius: 12px;
+    background: #15171c;
+  }
+  .cartao h2 { margin-top: 0; }
+  .cartao:first-of-type { margin-top: 0; }
+  #contaConectadaTexto { font-size: 13px; color: #e8e9ec; margin: 0 0 10px; }
+  #contaConectadaTexto .destaque { color: #4caf7d; font-weight: 600; }
+  #historico {
+    margin-top: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    display: none;
+    flex-direction: column;
+    gap: 4px;
+  }
+  #historico.visivel { display: flex; }
+  #historico .linha-log {
+    font-size: 11px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: #1a1c22;
+    color: #9297a3;
+    display: flex;
+    gap: 8px;
+  }
+  #historico .linha-log .hora { flex-shrink: 0; color: #666; }
+  #historico .linha-log.nivel-erro .hora { color: #e2555c; }
+  #historico .linha-log.nivel-aviso .hora { color: #f0a93f; }
+  #historico p { margin: 4px 0 0; font-size: 12px; color: #9297a3; }
 </style>
 </head>
 <body>
   <h1>Nosso — Agente de Impressão</h1>
-  <p class="sub">Cole o token gerado no painel do Nosso (Configurações → Agente de impressão) e configure a impressora.</p>
+  <p class="sub">Um app só pra tudo: imprimir comanda, tíquete de mototáxi e deixar o garçom lançando pedido mesmo sem internet.</p>
 
-  <label for="token">Token do agente</label>
-  <input id="token" type="text" placeholder="Cole aqui o token do painel" />
-
-  <label for="nome">Nome do restaurante (aparece no topo da comanda)</label>
-  <input id="nome" type="text" placeholder="Preenche sozinho ao colar o token" />
-
-  <button type="button" id="sincronizar" style="background: #262932; color: #e8e9ec; margin-top: 8px; font-size: 12px; padding: 8px;">
-    Sincronizar dados do restaurante com o painel
-  </button>
-
-  <label>Como a impressora se conecta?</label>
-  <div class="segmentado">
-    <button type="button" id="tipoRede" class="ativo">Rede (Wi-Fi/Ethernet)</button>
-    <button type="button" id="tipoUsb">USB</button>
+  <div id="statusConexao" class="status-linha status-linha-topo">
+    <span class="bolinha" id="bolinhaConexao"></span>
+    <span id="textoConexao">Verificando conexão...</span>
   </div>
 
-  <div id="secaoRede" class="visivel">
-    <div class="linha">
-      <div>
-        <label for="host">IP da impressora</label>
-        <input id="host" type="text" placeholder="127.0.0.1" />
-      </div>
-      <div style="max-width: 100px">
-        <label for="porta">Porta</label>
-        <input id="porta" type="text" placeholder="9100" />
+  <section class="cartao">
+    <h2>Conta conectada</h2>
+    <p id="contaConectadaTexto">Nenhuma conta conectada ainda — entra com login ou cola o token de uma impressora abaixo.</p>
+    <button type="button" id="botaoLoginAgente" class="secundario">Entrar com sua conta Nosso (preenche tudo sozinho)</button>
+    <button type="button" id="sincronizar" class="secundario pequeno">Sincronizar dados com o painel</button>
+  </section>
+
+  <section class="cartao">
+    <h2>Impressoras</h2>
+    <p class="sub" style="margin-bottom: 4px;">Cada impressora tem seu próprio token — de restaurante (comanda) ou de ponto de mototáxi (tíquete de entrega). O agente reconhece sozinho qual é qual ao colar o token.</p>
+    <div id="impressoras"></div>
+    <button type="button" id="adicionarImpressora" class="secundario">+ Adicionar impressora</button>
+  </section>
+
+  <section class="cartao">
+    <h2>Modo Local</h2>
+    <p class="sub" style="margin-bottom: 8px;">
+      Cole o token gerado no painel (Configurações → Modo Local) pra deixar o garçom lançar pedido de mesa mesmo se a
+      internet cair.
+    </p>
+    <label for="tokenModoLocal">Token de Modo Local</label>
+    <input id="tokenModoLocal" type="text" placeholder="Cole aqui o token de Modo Local" />
+    <div id="enderecosModoLocal" class="status-linha" style="display: none;"></div>
+    <div id="qrModoLocalContainer" style="display: none; text-align: center; margin-top: 10px;">
+      <p class="sub" style="margin-bottom: 6px;">O garçom aponta a câmera do celular pra isso — abre e já entra sozinho, sem digitar token.</p>
+      <img id="qrModoLocal" alt="QR code do Modo Local" style="width: 180px; height: 180px; border-radius: 8px; background: #fff; padding: 8px;" />
+      <p class="sub" style="margin-top: 6px; color: #e2555c;">
+        ⚠️ Isso NÃO é o QR da mesa — é diferente e dá acesso de garçom (abrir comanda, lançar pedido) pra quem
+        escanear. Só mostra pra funcionário configurando o próprio celular, nunca imprime nem deixa visível pra
+        cliente.
+      </p>
+    </div>
+
+    <div id="statusLojaLocalContainer" style="display: none; margin-top: 14px;">
+      <label style="margin-top: 0;">Mesas — controle local (funciona mesmo sem internet)</label>
+      <div class="status-linha">
+        <span class="bolinha" id="bolinhaStatusLoja"></span>
+        <span id="textoStatusLoja" style="flex: 1;">Carregando...</span>
+        <button type="button" id="botaoAlternarMesas" class="secundario pequeno" style="width: auto; margin: 0;">Alternar</button>
       </div>
     </div>
-    <button id="detectar">Detectar impressora na rede</button>
-    <div id="resultadosDeteccao"></div>
-  </div>
+  </section>
 
-  <div id="secaoUsb">
-    <label for="impressoraUsb">Impressora instalada no Windows</label>
-    <select id="impressoraUsb"></select>
-    <button id="atualizarImpressoras">Atualizar lista</button>
-  </div>
+  <button id="salvar">Salvar tudo</button>
 
-  <button id="salvar">Salvar</button>
-  <button id="testar">Imprimir teste</button>
-
-  <div id="status">
-    <span id="bolinha"></span>
-    <span id="statusTexto">Carregando...</span>
-  </div>
   <div id="mensagem"></div>
+
+  <section class="cartao">
+    <h2>Histórico</h2>
+    <button type="button" id="verHistorico" class="secundario pequeno">Ver últimos eventos</button>
+    <div id="historico"></div>
+  </section>
+
+  <template id="modeloImpressora">
+    <div class="impressora-bloco">
+      <div class="impressora-bloco-topo">
+        <input class="campo-nome-impressora" type="text" placeholder="Nome (ex: Cozinha)" />
+        <button type="button" class="remover">Remover</button>
+      </div>
+      <label>Token</label>
+      <input class="campo-token" type="text" placeholder="Cole aqui o token do painel" />
+      <p class="dica-token"></p>
+
+      <label>Como essa impressora se conecta?</label>
+      <div class="segmentado">
+        <button type="button" class="tipo-rede ativo">Rede (Wi-Fi/Ethernet)</button>
+        <button type="button" class="tipo-usb">USB</button>
+      </div>
+
+      <div class="secao-rede visivel">
+        <div class="linha">
+          <div>
+            <label>IP da impressora</label>
+            <input class="campo-host" type="text" placeholder="127.0.0.1" />
+          </div>
+          <div style="max-width: 100px">
+            <label>Porta</label>
+            <input class="campo-porta" type="text" placeholder="9100" />
+          </div>
+        </div>
+        <button type="button" class="detectar secundario pequeno">Detectar impressora na rede</button>
+        <div class="resultados-deteccao"></div>
+      </div>
+
+      <div class="secao-usb">
+        <label>Impressora instalada no Windows</label>
+        <select class="campo-impressora-usb"></select>
+        <button type="button" class="atualizar-impressoras secundario pequeno">Atualizar lista</button>
+      </div>
+
+      <button type="button" class="testar secundario">Imprimir teste</button>
+
+      <div class="status-linha">
+        <span class="bolinha"></span>
+        <span class="status-texto">Carregando...</span>
+      </div>
+    </div>
+  </template>
 
   <script src="renderer.js"></script>
 </body>
