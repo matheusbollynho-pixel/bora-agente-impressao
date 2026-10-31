@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron"
 import type { ConfigAgente } from "./config"
 import type { DadosRestauranteImpressao } from "./escpos"
 import type { EntradaLog } from "./logger"
+import type { DispositivoConectado } from "./servidor-local"
 
 export interface StatusInfo {
   status: string
@@ -37,7 +38,10 @@ contextBridge.exposeInMainWorld("agenteNosso", {
     ipcRenderer.on("status-conexao", (_evento, info: { online: boolean }) => callback(info))
   },
   enderecosModoLocal: (): Promise<string[]> => ipcRenderer.invoke("enderecos-modo-local"),
-  qrModoLocal: (): Promise<string | null> => ipcRenderer.invoke("qr-modo-local"),
+  qrModoLocal: (): Promise<{ dataUrl: string; url: string; urlDireto: string } | null> => ipcRenderer.invoke("qr-modo-local"),
+  qrKanbanLocal: (): Promise<{ dataUrl: string; url: string } | null> => ipcRenderer.invoke("qr-kanban-local"),
+  abrirKanbanLocal: (): Promise<{ ok: boolean; erro?: string }> => ipcRenderer.invoke("abrir-kanban-local"),
+  abrirModoLocal: (): Promise<{ ok: boolean; erro?: string }> => ipcRenderer.invoke("abrir-modo-local"),
   statusLojaLocal: (): Promise<{ mesaAberta: boolean; pendente: boolean; erro: string | null }> =>
     ipcRenderer.invoke("status-loja-local"),
   alternarMesasLocal: (mesaAberta: boolean): Promise<{ mesaAberta: boolean; pendente: boolean; erro: string | null }> =>
@@ -45,4 +49,6 @@ contextBridge.exposeInMainWorld("agenteNosso", {
   loginAgente: (): Promise<
     { ok: true; impressorasAdicionadas: number } | { ok: false; erro: string }
   > => ipcRenderer.invoke("login-agente"),
+  dispositivosLocaisConectados: (): Promise<DispositivoConectado[]> =>
+    ipcRenderer.invoke("dispositivos-locais-conectados"),
 })

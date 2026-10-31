@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+<title>Nosso — Kanban Local</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    padding: 14px;
+    font-family: -apple-system, "Segoe UI", Arial, sans-serif;
+    background: #111318;
+    color: #e8e9ec;
+    font-size: 15px;
+  }
+  h1 { font-size: 16px; font-weight: 700; margin: 0 0 2px; display: inline-block; }
+  a.link-garcom { float: right; font-size: 12px; color: #9297a3; text-decoration: none; padding: 6px 0; }
+  button {
+    font-family: inherit;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  input { width: 100%; padding: 11px 12px; border-radius: 8px; border: 1px solid #33353d; background: #1a1c22; color: #e8e9ec; font-size: 15px; outline: none; font-family: inherit; }
+  input:focus { border-color: #e23744; }
+
+  #faixaConexao {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #1a1c22;
+    font-size: 12px;
+    margin: 14px 0;
+    clear: both;
+  }
+  .alerta-impressora { background: #4a1418; border: 1px solid #e2555c; color: #ffd7d9; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin-bottom: 10px; line-height: 1.35; }
+  #faixaConexao .bolinha { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  #telaLogin { max-width: 340px; margin: 60px auto 0; text-align: center; }
+  #mensagemLogin { margin-top: 10px; font-size: 12px; min-height: 16px; }
+  .erro { color: #e2555c; }
+  .botao-principal { background: #e23744; color: #fff; padding: 12px; font-size: 14px; font-weight: 600; width: 100%; }
+  .oculto { display: none !important; }
+
+  #quadro {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  @media (min-width: 900px) {
+    #quadro { flex-direction: row; align-items: flex-start; }
+    .coluna { flex: 1; min-width: 0; }
+  }
+  .coluna { background: #17191f; border-radius: 12px; padding: 10px; }
+  .coluna-topo { display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 10px; }
+  .coluna-topo h2 { font-size: 13px; font-weight: 700; margin: 0; color: #c7cad1; }
+  .coluna-topo .contagem { font-size: 11px; background: #262932; color: #9297a3; border-radius: 999px; padding: 2px 8px; font-weight: 700; }
+  .coluna-vazia { text-align: center; color: #565a66; font-size: 12px; padding: 20px 6px; border: 1px dashed #262932; border-radius: 10px; }
+
+  .cartao-pedido { background: #1a1c22; border: 1px solid #33353d; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .cartao-pedido .topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .cartao-pedido .mesa { font-weight: 700; font-size: 14px; }
+  .cartao-pedido .cliente { font-size: 12px; color: #9297a3; }
+  .cartao-pedido .hora { font-size: 11px; color: #565a66; white-space: nowrap; text-align: right; }
+  .cartao-pedido .tempo { font-size: 12px; font-weight: 700; color: #9297a3; margin-top: 4px; }
+  .cartao-pedido .tempo.atencao { color: #f0a93f; }
+  .cartao-pedido .tempo.atrasado { color: #ff6b72; }
+  .cartao-pedido.novo { border-color: #4caf7d; box-shadow: 0 0 0 2px rgba(76, 175, 125, 0.35); animation: piscar-novo 1.2s ease-in-out 3; }
+  .tag-novo { background: #4caf7d; color: #0b1f14; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; vertical-align: 2px; }
+  @keyframes piscar-novo { 50% { box-shadow: 0 0 0 6px rgba(76, 175, 125, 0.15); } }
+  .cartao-pedido .itens { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+  .cartao-pedido .item-linha .opcional { color: #9297a3; font-size: 12px; display: block; margin-left: 14px; }
+  .cartao-pedido .observacao { color: #f0a93f; font-size: 12px; margin-left: 14px; }
+  .alerta-impressao {
+    margin-top: 8px;
+    background: #2a1214;
+    border: 1px solid #e2555c;
+    color: #ff8a90;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .alerta-sincronizacao {
+    margin-top: 8px;
+    background: #3a0e10;
+    border: 2px solid #ff3b3b;
+    color: #ffb3b3;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .botao-avancar { margin-top: 10px; background: #e23744; color: #fff; padding: 9px; font-size: 13px; font-weight: 600; width: 100%; }
+  .botao-reimprimir { margin-top: 8px; background: #262932; color: #e8e9ec; padding: 8px; font-size: 12px; font-weight: 600; width: 100%; }
+  .botao-cancelar { margin-top: 6px; background: transparent; border: 1px solid #e2555c; color: #e2555c; padding: 8px; font-size: 12px; font-weight: 600; width: 100%; }
+  .tag-somente-leitura { margin-top: 8px; font-size: 11px; color: #9297a3; background: #1a1c22; border: 1px solid #262932; border-radius: 8px; padding: 6px 8px; }
+</style>
+</head>
+<body>
+
+<div id="telaLogin">
+  <h1>Nosso — Kanban Local</h1>
+  <p style="font-size:12px;color:#9297a3;margin:6px 0 14px;">Cole o mesmo token de Modo Local usado pelo garçom pra ligar essa tela ao restaurante.</p>
+  <input id="campoTokenLogin" type="text" placeholder="Token de Modo Local" autocomplete="off" autocapitalize="off" />
+  <button class="botao-principal" id="botaoEntrar" style="margin-top: 10px;">Entrar</button>
+  <div id="mensagemLogin"></div>
+</div>
+
+<div id="telaPrincipal" class="oculto">
+  <h1 id="tituloRestaurante">Kanban Local</h1>
+  <a class="link-garcom" href="/">Tela do garçom ›</a>
+  <p style="clear: both; margin: -2px 0 10px; font-size: 12px; color: #9297a3; cursor: pointer;" id="subtituloGarcom"></p>
+  <div id="faixaConexao">
+    <span class="bolinha"></span>
+    <span id="textoConexao"></span>
+  </div>
+  <div id="alertaImpressora" class="alerta-impressora" hidden></div>
+  <div id="quadro"></div>
+</div>
+
+<script src="kanban.js"></script>
+</body>
+</html>

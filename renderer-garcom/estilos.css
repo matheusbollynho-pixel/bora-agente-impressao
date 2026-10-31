@@ -1,0 +1,23 @@
+@import "@fontsource/poppins/latin-500.css";
+@import "@fontsource/poppins/latin-600.css";
+@import "@fontsource/poppins/latin-700.css";
+@import "@fontsource/poppins/latin-800.css";
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-700.css";
+@import "../../bora/app/globals.css";
+
+/* Tailwind só gera as classes que acha nestes arquivos */
+@source "../../bora/components/painel/mesas-tela.tsx";
+@source "../../bora/components/menu/menu-item-card.tsx";
+@source "../../bora/components/menu/category-tabs.tsx";
+@source "../../bora/components/menu/foto-viva.tsx";
+@source "../../bora/components/menu/video-prato.tsx";
+@source "./main.tsx";
+
+/* No site quem define essas duas é o next/font, no <html> */
+:root {
+  --font-display: "Poppins";
+  --font-body: "Inter";
+}

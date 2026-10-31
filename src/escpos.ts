@@ -36,12 +36,19 @@ export interface PedidoParaImprimir {
   itens: ItemPedidoImpressao[]
   mesa_nome: string | null
   comanda_cliente: string | null
+  // Só vem preenchido no Modo Local (garçom digitou o nome uma vez no
+  // aparelho) — pedido online normal não tem isso.
+  garcom_nome?: string | null
   // Só vem preenchido quando o restaurante tem 2+ impressoras/setores.
   setor_nome: string | null
   // true = impressora principal, sempre recebe o pedido inteiro. false =
   // impressora secundária, recebe só os itens marcados pra ela (cópia
   // parcial ADICIONAL — nunca substitui o que a principal já imprimiu).
   ticket_completo: boolean
+  // Modo Local, "Enviar tudo" da mesa: um papel só com uma seção por
+  // cliente (comanda) em vez de um papel por cliente. Quando vem, substitui
+  // `itens` na impressão.
+  secoes?: { titulo: string; itens: ItemPedidoImpressao[] }[]
 }
 
 const LARGURA = 32
@@ -185,6 +192,136 @@ export function montarTiqueteMototaxi(
   ])
 }
 
+export interface CodigoComandaParaImprimir {
+  comanda_id: string
+  mesa_nome: string | null
+  nome_cliente: string | null
+  codigo_acesso: string
+  aberta_em: string
+}
+
+// Cupom curto com o PIN da comanda — sai automático quando o cliente abre a
+// comanda pelo QR da mesa e o restaurante tem confirmação de comanda ligada.
+// O garçom entrega esse papel na mão do cliente, que já está na tela do PIN
+// esperando pra liberar o cardápio — por isso o texto fala com o cliente.
+export function montarCupomCodigoComanda(
+  restaurante: { nome: string },
+  comanda: CodigoComandaParaImprimir,
+): Buffer {
+  const cabecalho: string[] = []
+  cabecalho.push(centralizar(restaurante.nome || "Nosso"))
+  cabecalho.push(DUPLO)
+  cabecalho.push(centralizar("PIN DE LIBERACAO"))
+  cabecalho.push("")
+  cabecalho.push(centralizar(removerAcentos(comanda.mesa_nome ?? "Mesa")))
+  if (comanda.nome_cliente) cabecalho.push(centralizar(removerAcentos(comanda.nome_cliente)))
+  cabecalho.push("")
+
+  const rodape: string[] = []
+  rodape.push("")
+  quebrarLinha("Digite este PIN no seu celular pra liberar o cardapio e fazer pedidos.").forEach((l) =>
+    rodape.push(l),
+  )
+  rodape.push("")
+  rodape.push(new Date(comanda.aberta_em).toLocaleString("pt-BR"))
+  // Mesmo respiro do montarComanda pra o corte não pegar em cima do texto.
+  rodape.push("", "", "", "", "", "")
+
+  return Buffer.concat([
+    Buffer.from([ESC, 0x40]), // inicializa a impressora
+    Buffer.from(cabecalho.join("\n") + "\n", "ascii"),
+    Buffer.from([GS, 0x21, 0x11]), // dobra largura e altura só na linha do código
+    Buffer.from("   " + comanda.codigo_acesso + "\n", "ascii"),
+    Buffer.from([GS, 0x21, 0x00]), // volta ao tamanho normal
+    Buffer.from(rodape.join("\n") + "\n", "ascii"),
+    Buffer.from([GS, 0x56, 0x00]), // corte total do papel
+  ])
+}
+
+export interface ItemContaImpressao {
+  nome: string
+  quantidade: number
+  precoUnitario: number
+  observacao: string | null
+  opcionais: { grupoNome: string; opcoes: { nome: string; preco: number }[] }[]
+}
+
+export interface ContaMesaParaImprimir {
+  mesa_nome: string
+  nome_cliente: string | null
+  itens: ItemContaImpressao[]
+  subtotal: number
+  couvert: number
+  quantidade_pessoas: number
+  brinquedoteca: number
+  quantidade_criancas: number
+  taxa_servico_ativa: boolean
+  taxa_servico: number
+  total_com_taxa: number
+  total_sem_taxa: number
+}
+
+// "Prestação de contas" da mesa — o garçom mostra/entrega esse papel pro
+// cliente conferir antes de fechar. Mesmo conteúdo do recibo que o painel
+// online já imprime via navegador (lib/mesa-recibo.ts), só que direto na
+// térmica USB: o Modo Local não tem como abrir diálogo de impressão do
+// navegador (é o celular do garçom, sem impressora nenhuma instalada nele —
+// quem tem a impressora é o PC).
+export function montarContaMesa(restaurante: { nome: string }, conta: ContaMesaParaImprimir): Buffer {
+  const linhas: string[] = []
+
+  linhas.push(centralizar(restaurante.nome || "Nosso"))
+  linhas.push(DUPLO)
+  linhas.push(centralizar("CONTA"))
+  linhas.push(centralizar(removerAcentos(conta.mesa_nome)))
+  if (conta.nome_cliente) linhas.push(centralizar(removerAcentos(conta.nome_cliente)))
+  linhas.push(new Date().toLocaleString("pt-BR"))
+  linhas.push(SEPARADOR)
+
+  for (const item of conta.itens) {
+    const totalOpcionais = item.opcionais.reduce(
+      (soma, grupo) => soma + grupo.opcoes.reduce((s, o) => s + o.preco, 0),
+      0,
+    )
+    const subtotalItem = (item.precoUnitario + totalOpcionais) * item.quantidade
+    quebrarLinha(`${item.quantidade}x ${item.nome}`).forEach((l) => linhas.push(l))
+    for (const grupo of item.opcionais) {
+      const nomesOpcoes = grupo.opcoes.map((o) => o.nome).join(", ")
+      if (nomesOpcoes) quebrarLinha(`${grupo.grupoNome}: ${nomesOpcoes}`, 2).forEach((l) => linhas.push(l))
+    }
+    if (item.observacao) quebrarLinha(`Obs: ${item.observacao}`, 2).forEach((l) => linhas.push(l))
+    linhas.push(`  ${formatarPreco(subtotalItem)}`)
+  }
+
+  linhas.push(SEPARADOR)
+  const temEncargo = conta.taxa_servico_ativa || conta.couvert > 0 || conta.brinquedoteca > 0
+  if (temEncargo) linhas.push(`Subtotal: ${formatarPreco(conta.subtotal)}`)
+  if (conta.couvert > 0) linhas.push(`Couvert (${conta.quantidade_pessoas}): ${formatarPreco(conta.couvert)}`)
+  if (conta.brinquedoteca > 0) {
+    linhas.push(`Brinquedoteca (${conta.quantidade_criancas}): ${formatarPreco(conta.brinquedoteca)}`)
+  }
+  if (conta.taxa_servico_ativa) linhas.push(`Taxa de servico (10%): ${formatarPreco(conta.taxa_servico)}`)
+
+  linhas.push(DUPLO)
+  if (conta.taxa_servico_ativa) {
+    linhas.push(`TOTAL sem taxa: ${formatarPreco(conta.total_sem_taxa)}`)
+    linhas.push(`TOTAL com taxa: ${formatarPreco(conta.total_com_taxa)}`)
+    quebrarLinha("A taxa de servico e opcional, a criterio do cliente.").forEach((l) => linhas.push(l))
+  } else {
+    linhas.push(`TOTAL: ${formatarPreco(conta.total_sem_taxa)}`)
+  }
+  linhas.push(DUPLO)
+  linhas.push("", "", "", "", "", "")
+
+  const texto = linhas.join("\n") + "\n"
+
+  return Buffer.concat([
+    Buffer.from([ESC, 0x40]), // inicializa a impressora
+    Buffer.from(texto, "ascii"),
+    Buffer.from([GS, 0x56, 0x00]), // corte total do papel
+  ])
+}
+
 export function montarComanda(restaurante: DadosRestauranteImpressao, pedido: PedidoParaImprimir): Buffer {
   const linhas: string[] = []
 
@@ -201,7 +338,9 @@ export function montarComanda(restaurante: DadosRestauranteImpressao, pedido: Pe
 
   if (pedido.tipo_entrega === "mesa") {
     linhas.push(centralizar(removerAcentos(pedido.mesa_nome ?? "Mesa")))
-    linhas.push(removerAcentos(`Comanda: ${pedido.comanda_cliente ?? "-"}`))
+    if (pedido.secoes) quebrarLinha(`Clientes: ${pedido.secoes.map((s) => s.titulo).join(", ")}`).forEach((l) => linhas.push(l))
+    else linhas.push(removerAcentos(`Comanda: ${pedido.comanda_cliente ?? "-"}`))
+    if (pedido.garcom_nome) linhas.push(removerAcentos(`Garcom: ${pedido.garcom_nome}`))
   } else {
     linhas.push(removerAcentos(`Cliente: ${pedido.cliente_nome ?? "-"}`))
     if (pedido.cliente_telefone) linhas.push(removerAcentos(`Tel: ${pedido.cliente_telefone}`))
@@ -217,13 +356,24 @@ export function montarComanda(restaurante: DadosRestauranteImpressao, pedido: Pe
   }
 
   linhas.push(SEPARADOR)
-  for (const item of pedido.itens) {
-    quebrarLinha(`${item.quantidade}x ${item.nome}`).forEach((l) => linhas.push(l))
-    for (const grupo of item.opcionais ?? []) {
-      const nomesOpcoes = grupo.opcoes.map((o) => o.nome).join(", ")
-      if (nomesOpcoes) quebrarLinha(`${grupo.grupoNome}: ${nomesOpcoes}`, 2).forEach((l) => linhas.push(l))
+  const imprimirItens = (itens: ItemPedidoImpressao[]) => {
+    for (const item of itens) {
+      quebrarLinha(`${item.quantidade}x ${item.nome}`).forEach((l) => linhas.push(l))
+      for (const grupo of item.opcionais ?? []) {
+        const nomesOpcoes = grupo.opcoes.map((o) => o.nome).join(", ")
+        if (nomesOpcoes) quebrarLinha(`${grupo.grupoNome}: ${nomesOpcoes}`, 2).forEach((l) => linhas.push(l))
+      }
+      if (item.observacao) quebrarLinha(`Obs: ${item.observacao}`, 2).forEach((l) => linhas.push(l))
     }
-    if (item.observacao) quebrarLinha(`Obs: ${item.observacao}`, 2).forEach((l) => linhas.push(l))
+  }
+  if (pedido.secoes) {
+    pedido.secoes.forEach((secao, indice) => {
+      if (indice > 0) linhas.push("")
+      linhas.push(removerAcentos(`-- ${secao.titulo} --`))
+      imprimirItens(secao.itens)
+    })
+  } else {
+    imprimirItens(pedido.itens)
   }
 
   linhas.push(SEPARADOR)

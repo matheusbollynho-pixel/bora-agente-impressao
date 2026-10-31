@@ -3,7 +3,13 @@ import { join } from "path"
 import { app } from "electron"
 
 export type NivelLog = "info" | "aviso" | "erro"
-export type CategoriaLog = "conexao" | "impressao" | "sistema" | "sincronizacao"
+// "modolocal" separado de "sincronizacao" de propósito: um é a AÇÃO em si
+// (garçom abriu comanda, lançou pedido, cancelou) — trilha de auditoria de
+// verdade, útil mesmo sem nenhum problema ter acontecido; o outro é só o
+// processo técnico de levar aquilo pra nuvem (sucesso ou falha). Sem essa
+// separação, filtrar "só quero ver o que deu errado sincronizando" ficaria
+// misturado com "quero ver tudo que rolou hoje".
+export type CategoriaLog = "conexao" | "impressao" | "sistema" | "sincronizacao" | "modolocal"
 
 export interface EntradaLog {
   timestamp: string
@@ -71,7 +77,12 @@ export function limparLogsAntigos(): void {
 // Lê as entradas mais recentes (hoje + ontem, se precisar) pra mostrar na
 // janela de configuração — o dono do restaurante não vai abrir o arquivo
 // .log manualmente, então a própria UI precisa conseguir mostrar isso.
-export function lerLogsRecentes(limite = 50): EntradaLog[] {
+// Achado revisando: 50 já era pouco ANTES de existir trilha de atividade
+// normal (abrir comanda, lançar pedido) — um dia comum de restaurante
+// empurraria evento de conexão/erro pra fora da janela visível rapidinho.
+// 200 ainda é leve pra ler/parsear (arquivo é texto simples, 1 linha por
+// evento).
+export function lerLogsRecentes(limite = 200): EntradaLog[] {
   const pasta = pastaLogs()
   const hoje = new Date()
   const ontem = new Date(hoje.getTime() - 24 * 60 * 60 * 1000)

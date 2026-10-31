@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["../../bora/*"],
+      "next/image": ["./imagem-next.tsx"],
+      "react": ["../../bora/node_modules/@types/react"],
+      "react/*": ["../../bora/node_modules/@types/react/*"],
+      "react-dom/client": ["../../bora/node_modules/@types/react-dom/client"]
+    },
+    "typeRoots": ["../../bora/node_modules/@types"],
+    "types": ["node"]
+  },
+  "include": ["*.tsx", "*.ts"],
+  "exclude": ["vite.config.ts"]
+}

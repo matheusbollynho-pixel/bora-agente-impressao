@@ -85,7 +85,26 @@
     align-items: center;
     gap: 8px;
   }
-  .impressora-bloco-topo input { flex: 1; margin: 0; }
+  .impressora-bloco-topo input { flex: 1; margin: 0; font-weight: 600; }
+  .token-toggle {
+    margin: 6px 0 0;
+    width: 100%;
+    padding: 5px 6px;
+    background: transparent;
+    border: none;
+    color: #9297a3;
+    font-size: 11px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+  .token-toggle:hover { color: #e8e9ec; }
+  .token-toggle .token-preview { flex: 1; text-align: left; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; }
+  .token-toggle .token-seta { transition: transform 0.15s; }
+  .token-toggle.aberto .token-seta { transform: rotate(180deg); }
+  .token-area { margin-top: 4px; }
+  .oculto { display: none !important; }
   .dica-token { margin: -4px 0 8px; font-size: 12px; color: #9297a3; min-height: 15px; }
   .remover {
     margin: 0;
@@ -119,6 +138,34 @@
   }
   .cartao h2 { margin-top: 0; }
   .cartao:first-of-type { margin-top: 0; }
+  details.cartao { padding: 0; overflow: hidden; }
+  details.cartao > summary {
+    list-style: none;
+    padding: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+  }
+  details.cartao > summary::-webkit-details-marker { display: none; }
+  details.cartao > summary h2 { margin: 0; }
+  details.cartao > summary .seta { color: #9297a3; font-size: 11px; transition: transform 0.15s; }
+  details.cartao[open] > summary .seta { transform: rotate(180deg); }
+  details.cartao > summary:hover { background: #1a1c22; }
+  details.cartao > .conteudo-recolhivel { padding: 0 14px 14px; }
+  .link-copiavel {
+    margin-top: 6px;
+    font-size: 11px;
+    color: #9297a3;
+    background: #1a1c22;
+    border: 1px solid #262932;
+    border-radius: 6px;
+    padding: 6px 8px;
+    word-break: break-all;
+    user-select: all;
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  }
   #contaConectadaTexto { font-size: 13px; color: #e8e9ec; margin: 0 0 10px; }
   #contaConectadaTexto .destaque { color: #4caf7d; font-weight: 600; }
   #historico {
@@ -143,6 +190,69 @@
   #historico .linha-log.nivel-erro .hora { color: #e2555c; }
   #historico .linha-log.nivel-aviso .hora { color: #f0a93f; }
   #historico p { margin: 4px 0 0; font-size: 12px; color: #9297a3; }
+  #historico .linha-log.nivel-erro { border: 1px solid color-mix(in oklab, #e2555c 35%, transparent); }
+  #historico .linha-log.categoria-conexao { background: #1c1712; }
+
+  .abas-principais { display: flex; gap: 6px; margin-top: 18px; }
+  .abas-principais button {
+    margin: 0;
+    flex: 1;
+    padding: 9px 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: #1a1c22;
+    color: #9297a3;
+    border: 1px solid #33353d;
+    border-radius: 10px;
+  }
+  .abas-principais button.ativa { background: #e23744; color: #fff; border-color: #e23744; }
+  .aba-conteudo { margin-top: 14px; }
+
+  .resumo-conexao {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .resumo-conexao .caixa {
+    flex: 1;
+    min-width: 120px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #1a1c22;
+    border: 1px solid #262932;
+  }
+  .resumo-conexao .caixa .valor { font-size: 16px; font-weight: 700; }
+  .resumo-conexao .caixa .rotulo { font-size: 11px; color: #9297a3; margin-top: 1px; }
+
+  #listaDispositivos { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  #listaDispositivos .dispositivo-linha {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #1a1c22;
+    font-size: 12.5px;
+  }
+  #listaDispositivos .dispositivo-linha .bolinha { background: #4caf7d; }
+  #listaDispositivos .dispositivo-linha .info { flex: 1; }
+  #listaDispositivos .dispositivo-linha .ip { color: #9297a3; font-size: 11px; }
+  #listaDispositivos p.vazio { font-size: 12px; color: #9297a3; margin: 6px 0 0; }
+
+  .filtros-historico { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .filtros-historico button {
+    margin: 0;
+    width: auto;
+    padding: 6px 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    background: #1a1c22;
+    color: #9297a3;
+    border: 1px solid #33353d;
+    border-radius: 999px;
+  }
+  .filtros-historico button.filtro-ativo { background: #e23744; color: #fff; border-color: #e23744; }
 </style>
 </head>
 <body>
@@ -161,51 +271,98 @@
     <button type="button" id="sincronizar" class="secundario pequeno">Sincronizar dados com o painel</button>
   </section>
 
-  <section class="cartao">
-    <h2>Impressoras</h2>
-    <p class="sub" style="margin-bottom: 4px;">Cada impressora tem seu próprio token — de restaurante (comanda) ou de ponto de mototáxi (tíquete de entrega). O agente reconhece sozinho qual é qual ao colar o token.</p>
-    <div id="impressoras"></div>
-    <button type="button" id="adicionarImpressora" class="secundario">+ Adicionar impressora</button>
-  </section>
+  <div class="abas-principais">
+    <button type="button" class="aba-botao ativa" data-aba="impressoras">🖨️ Impressoras</button>
+    <button type="button" class="aba-botao" data-aba="modolocal">📶 Modo Local</button>
+    <button type="button" class="aba-botao" data-aba="historico">🕘 Histórico</button>
+  </div>
 
-  <section class="cartao">
-    <h2>Modo Local</h2>
-    <p class="sub" style="margin-bottom: 8px;">
-      Cole o token gerado no painel (Configurações → Modo Local) pra deixar o garçom lançar pedido de mesa mesmo se a
-      internet cair.
-    </p>
-    <label for="tokenModoLocal">Token de Modo Local</label>
-    <input id="tokenModoLocal" type="text" placeholder="Cole aqui o token de Modo Local" />
-    <div id="enderecosModoLocal" class="status-linha" style="display: none;"></div>
-    <div id="qrModoLocalContainer" style="display: none; text-align: center; margin-top: 10px;">
-      <p class="sub" style="margin-bottom: 6px;">O garçom aponta a câmera do celular pra isso — abre e já entra sozinho, sem digitar token.</p>
-      <img id="qrModoLocal" alt="QR code do Modo Local" style="width: 180px; height: 180px; border-radius: 8px; background: #fff; padding: 8px;" />
-      <p class="sub" style="margin-top: 6px; color: #e2555c;">
-        ⚠️ Isso NÃO é o QR da mesa — é diferente e dá acesso de garçom (abrir comanda, lançar pedido) pra quem
-        escanear. Só mostra pra funcionário configurando o próprio celular, nunca imprime nem deixa visível pra
-        cliente.
+  <div class="aba-conteudo" id="abaImpressoras">
+    <section class="cartao">
+      <h2>Impressoras</h2>
+      <p class="sub" style="margin-bottom: 4px;">Cada impressora tem seu próprio token — de restaurante (comanda) ou de ponto de mototáxi (tíquete de entrega). O agente reconhece sozinho qual é qual ao colar o token.</p>
+      <div id="impressoras"></div>
+      <button type="button" id="adicionarImpressora" class="secundario">+ Adicionar impressora</button>
+    </section>
+  </div>
+
+  <div class="aba-conteudo oculto" id="abaModoLocal">
+    <section class="cartao">
+      <h2>Modo Local</h2>
+      <p class="sub" style="margin-bottom: 8px;">
+        Cole o token gerado no painel (Configurações → Modo Local) pra deixar o garçom lançar pedido de mesa mesmo se a
+        internet cair.
       </p>
-    </div>
-
-    <div id="statusLojaLocalContainer" style="display: none; margin-top: 14px;">
-      <label style="margin-top: 0;">Mesas — controle local (funciona mesmo sem internet)</label>
-      <div class="status-linha">
-        <span class="bolinha" id="bolinhaStatusLoja"></span>
-        <span id="textoStatusLoja" style="flex: 1;">Carregando...</span>
-        <button type="button" id="botaoAlternarMesas" class="secundario pequeno" style="width: auto; margin: 0;">Alternar</button>
+      <button type="button" class="token-toggle" id="tokenModoLocalToggle">
+        <span>🔑</span>
+        <span class="token-preview" id="tokenModoLocalPreview">Token de Modo Local</span>
+        <span class="token-seta">▾</span>
+      </button>
+      <div class="token-area oculto" id="tokenModoLocalArea">
+        <input id="tokenModoLocal" type="text" placeholder="Cole aqui o token de Modo Local — salva sozinho ao sair do campo" />
       </div>
-    </div>
-  </section>
+      <div id="enderecosModoLocal" class="status-linha" style="display: none;"></div>
+      <div id="qrModoLocalContainer" style="display: none; text-align: center; margin-top: 10px;">
+        <p class="sub" style="margin-bottom: 6px;">O garçom aponta a câmera do celular pra isso — abre e já entra sozinho, sem digitar token. Depois, no Chrome: ⋮ → <strong>Adicionar à tela inicial</strong>. O link acha o PC sozinho mesmo se o endereço mudar.</p>
+        <img id="qrModoLocal" alt="QR code do Modo Local" style="width: 180px; height: 180px; border-radius: 8px; background: #fff; padding: 8px;" />
+        <p id="linkModoLocal" class="link-copiavel"></p>
+        <p id="linkModoLocalDireto" class="sub" style="font-size: 11px; word-break: break-all;"></p>
+        <button type="button" id="botaoAbrirMesas" class="secundario pequeno" style="width: auto; margin: 10px auto 0;">
+          Abrir Mesas aqui no PC
+        </button>
+        <p class="sub" style="margin-top: 6px; color: #e2555c;">
+          ⚠️ Isso NÃO é o QR da mesa — é diferente e dá acesso de garçom (abrir comanda, lançar pedido) pra quem
+          escanear. Só mostra pra funcionário configurando o próprio celular, nunca imprime nem deixa visível pra
+          cliente.
+        </p>
+      </div>
+
+      <div id="qrKanbanLocalContainer" style="display: none; text-align: center; margin-top: 14px;">
+        <p class="sub" style="margin-bottom: 6px;">
+          Kanban da cozinha — mostra pedido pendente/preparando/pronto mesmo sem internet. Aponta a câmera de um
+          tablet ou celular fixo na cozinha pra deixar essa tela sempre aberta lá.
+        </p>
+        <img id="qrKanbanLocal" alt="QR code do Kanban Local" style="width: 180px; height: 180px; border-radius: 8px; background: #fff; padding: 8px;" />
+        <p id="linkKanbanLocal" class="link-copiavel"></p>
+        <button type="button" id="botaoAbrirKanban" class="secundario pequeno" style="width: auto; margin: 10px auto 0;">
+          Abrir Kanban aqui no PC
+        </button>
+      </div>
+
+      <div id="statusLojaLocalContainer" style="display: none; margin-top: 14px;">
+        <label style="margin-top: 0;">Mesas — controle local (funciona mesmo sem internet)</label>
+        <div class="status-linha">
+          <span class="bolinha" id="bolinhaStatusLoja"></span>
+          <span id="textoStatusLoja" style="flex: 1;">Carregando...</span>
+          <button type="button" id="botaoAlternarMesas" class="secundario pequeno" style="width: auto; margin: 0;">Alternar</button>
+        </div>
+      </div>
+
+      <label style="margin-top: 18px;">Aparelhos usando o Modo Local agora</label>
+      <p class="sub" style="margin: 2px 0 0;">O token é o mesmo pra todo celular do restaurante — aqui é só quem respondeu nos últimos 2 minutos.</p>
+      <div id="listaDispositivos"></div>
+    </section>
+  </div>
+
+  <div class="aba-conteudo oculto" id="abaHistorico">
+    <section class="cartao">
+      <h2>Histórico</h2>
+      <div class="resumo-conexao" id="resumoConexao"></div>
+      <div class="filtros-historico" id="filtrosHistorico">
+        <button type="button" class="filtro-ativo" data-categoria="todas">Tudo</button>
+        <button type="button" data-categoria="modolocal">Atividade</button>
+        <button type="button" data-categoria="conexao">Conexão</button>
+        <button type="button" data-categoria="sincronizacao">Sincronização</button>
+        <button type="button" data-categoria="impressao">Impressão</button>
+        <button type="button" data-categoria="sistema">Sistema</button>
+      </div>
+      <div id="historico" class="visivel"></div>
+    </section>
+  </div>
 
   <button id="salvar">Salvar tudo</button>
 
   <div id="mensagem"></div>
-
-  <section class="cartao">
-    <h2>Histórico</h2>
-    <button type="button" id="verHistorico" class="secundario pequeno">Ver últimos eventos</button>
-    <div id="historico"></div>
-  </section>
 
   <template id="modeloImpressora">
     <div class="impressora-bloco">
@@ -213,9 +370,16 @@
         <input class="campo-nome-impressora" type="text" placeholder="Nome (ex: Cozinha)" />
         <button type="button" class="remover">Remover</button>
       </div>
-      <label>Token</label>
-      <input class="campo-token" type="text" placeholder="Cole aqui o token do painel" />
-      <p class="dica-token"></p>
+
+      <button type="button" class="token-toggle">
+        <span>🔑</span>
+        <span class="token-preview">Token</span>
+        <span class="token-seta">▾</span>
+      </button>
+      <div class="token-area oculto">
+        <input class="campo-token" type="text" placeholder="Cole aqui o token do painel" />
+        <p class="dica-token"></p>
+      </div>
 
       <label>Como essa impressora se conecta?</label>
       <div class="segmentado">

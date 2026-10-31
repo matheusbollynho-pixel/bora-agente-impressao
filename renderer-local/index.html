@@ -15,7 +15,8 @@
     color: #e8e9ec;
     font-size: 15px;
   }
-  h1 { font-size: 16px; font-weight: 700; margin: 0 0 2px; }
+  h1 { font-size: 16px; font-weight: 700; margin: 0 0 2px; display: inline-block; }
+  a.link-kanban { float: right; font-size: 12px; color: #9297a3; text-decoration: none; padding: 6px 0; }
   h2 { font-size: 14px; font-weight: 700; margin: 16px 0 8px; }
   p.sub { font-size: 12px; color: #9297a3; margin: 0 0 12px; }
   button {
@@ -47,7 +48,9 @@
     background: #1a1c22;
     font-size: 12px;
     margin-bottom: 14px;
+    clear: both;
   }
+  .alerta-impressora { background: #4a1418; border: 1px solid #e2555c; color: #ffd7d9; border-radius: 10px; padding: 10px 12px; font-size: 13px; font-weight: 600; margin-bottom: 10px; line-height: 1.35; }
   #faixaConexao .bolinha { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
 
   .mesas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
@@ -63,10 +66,21 @@
   }
   .mesa-botao.tem-comanda { border-color: #e23744; background: #2a1618; }
   .mesa-botao .contagem { display: block; font-size: 11px; color: #9297a3; font-weight: 400; margin-top: 2px; }
+  .mesa-botao .subtotal { display: block; font-size: 11px; color: #f0a93f; font-weight: 700; margin-top: 1px; }
 
   .cartao { background: #1a1c22; border: 1px solid #33353d; border-radius: 12px; padding: 12px; margin-bottom: 10px; }
   .cartao-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .cartao-topo .tag-pendente { font-size: 10px; color: #f0a93f; border: 1px solid #f0a93f; border-radius: 6px; padding: 1px 6px; }
+  .itens-lancados { margin-top: 8px; padding-top: 8px; border-top: 1px solid #262932; font-size: 12.5px; color: #c7cad1; }
+  .itens-lancados .linha-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; padding: 2px 0; }
+  .itens-lancados .linha-item > span:last-child { flex-shrink: 0; color: #e8e9ec; }
+  .itens-lancados .remover-item { background: none; color: #e2555c; font-size: 16px; line-height: 1; padding: 0 0 0 8px; }
+  .itens-lancados .detalhe-item { display: block; font-size: 11px; color: #9297a3; margin-left: 12px; }
+
+  .linha-quantidade { display: flex; align-items: flex-end; gap: 8px; margin-top: 10px; }
+  .linha-quantidade label { flex: 1; font-size: 11px; color: #9297a3; margin: 0; }
+  .linha-quantidade input { margin-top: 3px; padding: 7px 8px; font-size: 13px; }
+  .linha-quantidade .botao-salvar-quantidade { flex-shrink: 0; background: #262932; color: #e8e9ec; padding: 9px 12px; font-size: 12px; }
   .botao-secundario { background: #262932; color: #e8e9ec; padding: 10px; font-size: 13px; width: 100%; margin-top: 8px; }
   .botao-principal { background: #e23744; color: #fff; padding: 12px; font-size: 14px; font-weight: 600; width: 100%; }
   .botao-voltar { background: none; color: #9297a3; font-size: 13px; padding: 6px 0; margin-bottom: 8px; }
@@ -107,7 +121,42 @@
     display: none;
   }
   #barraCarrinho.visivel { display: flex; gap: 10px; align-items: center; }
-  #barraCarrinho .resumo { flex: 1; font-size: 13px; }
+  #barraCarrinho .resumo { flex: 1; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+  #painelCarrinho {
+    position: fixed;
+    left: 14px; right: 14px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    max-height: 45vh;
+    overflow-y: auto;
+    background: #1a1c22;
+    border: 1px solid #33353d;
+    border-radius: 12px;
+    padding: 10px;
+    display: none;
+  }
+  #painelCarrinho.visivel { display: block; }
+  .linha-carrinho { display: flex; align-items: center; gap: 8px; padding: 7px 2px; border-top: 1px solid #262932; font-size: 13px; }
+  #painelCarrinho .linha-carrinho:first-child { border-top: none; }
+  .linha-carrinho .info { flex: 1; }
+  .linha-carrinho .detalhe { display: block; font-size: 11px; color: #9297a3; margin-top: 1px; }
+  .linha-carrinho .remover { background: none; color: #e2555c; font-size: 18px; line-height: 1; padding: 4px 8px; flex-shrink: 0; }
+
+  .para-quem { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -4px 0 12px; }
+  .para-quem .rotulo { font-size: 12px; color: #9297a3; margin-right: 2px; }
+  .para-quem .chip { background: #262932; color: #e8e9ec; padding: 7px 12px; font-size: 13px; border-radius: 999px; }
+  .para-quem .chip.ativo { background: #e23744; color: #fff; font-weight: 700; }
+  .para-quem .chip-novo { background: none; border: 1px dashed #4a4d57; color: #9297a3; }
+  .mesa-botao .rascunho-tag { display: block; font-size: 11px; color: #f5b041; margin-top: 3px; }
+  .aviso-rascunho { width: 100%; background: #3a2f12; color: #f5b041; padding: 11px; font-size: 13px; font-weight: 700; margin-bottom: 10px; text-align: left; }
+  .titulo-grupo-rascunho { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #f5b041; padding: 8px 2px 2px; }
+  .linha-carrinho .preco-linha { color: #9297a3; font-size: 12px; margin-left: 4px; }
+  .linha-carrinho .obs { color: #f5b041; }
+  .acoes-linha { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+  .acoes-linha .qtd { background: #262932; color: #e8e9ec; width: 30px; height: 30px; font-size: 17px; line-height: 1; padding: 0; }
+  .acoes-linha .qtd-valor { min-width: 18px; text-align: center; font-weight: 700; }
+  .acoes-linha .obs-botao { background: #262932; color: #e8e9ec; padding: 6px 10px; font-size: 12px; }
+  .acoes-linha .dono { width: auto; max-width: 140px; padding: 5px 8px; font-size: 12px; }
 
   .linha-total { display: flex; justify-content: space-between; padding: 4px 0; font-size: 13px; color: #9297a3; }
   .linha-total.final { color: #e8e9ec; font-weight: 700; font-size: 15px; border-top: 1px solid #33353d; margin-top: 6px; padding-top: 8px; }
@@ -115,6 +164,12 @@
   .linha-checkbox input { width: 18px; height: 18px; flex-shrink: 0; accent-color: #e23744; }
 
   #telaLogin { max-width: 340px; margin: 60px auto 0; text-align: center; }
+  /* Tela pensada pro celular do garçom (largura de telefone) — sem isso,
+     abrir no PC (botão "Abrir Mesas" ou pra testar) esticava tudo até a
+     borda da janela, ficando bem diferente do visual "em cartão" do
+     painel online. Numa tela de celular de verdade (~400px) isso não
+     muda nada, já cabe naturalmente. */
+  #telaPrincipal { max-width: 480px; margin: 0 auto; }
   #mensagem { margin-top: 10px; font-size: 12px; min-height: 16px; text-align: center; }
   .erro { color: #e2555c; }
   .ok { color: #4caf7d; }
@@ -132,14 +187,18 @@
 </div>
 
 <div id="telaPrincipal" class="oculto">
-  <h1>Nosso — Modo Local</h1>
+  <h1 id="tituloRestaurante">Nosso — Modo Local</h1>
+  <a class="link-kanban" href="/kanban">Kanban da cozinha ›</a>
+  <p class="sub" id="subtituloGarcom" style="clear: both; margin: -2px 0 10px; cursor: pointer;"></p>
   <div id="faixaConexao">
     <span class="bolinha"></span>
     <span id="textoConexao"></span>
   </div>
+  <div id="alertaImpressora" class="alerta-impressora" hidden></div>
 
   <div id="viewMesas">
     <h2>Mesas</h2>
+    <input id="campoBuscaMesa" type="text" placeholder="Buscar mesa..." autocomplete="off" style="margin-bottom: 10px;" />
     <div class="mesas-grid" id="gradeMesas"></div>
   </div>
 
@@ -153,6 +212,7 @@
   <div id="viewComanda" class="oculto">
     <button class="botao-voltar" id="voltarParaMesa">‹ Voltar</button>
     <h2 id="tituloComanda"></h2>
+    <div id="paraQuem" class="para-quem"></div>
     <div class="categorias-tabs" id="tabsCategorias"></div>
     <div id="gradeItens"></div>
   </div>
@@ -175,13 +235,19 @@
       Cliente aceitou a taxa de serviço (10%)
     </label>
 
+    <label for="campoDesconto">Desconto (R$, opcional)</label>
+    <input id="campoDesconto" type="number" min="0" step="0.01" placeholder="0,00" />
+
+    <button type="button" class="botao-secundario" id="botaoImprimirConta">Imprimir conta</button>
     <button type="button" class="botao-principal" id="botaoConfirmarFechamento">Confirmar fechamento</button>
   </div>
 </div>
 
+<div id="painelCarrinho"></div>
+
 <div id="barraCarrinho">
   <span class="resumo" id="resumoCarrinho"></span>
-  <button class="botao-principal" id="botaoEnviarPedido" style="width: auto; padding: 10px 16px;">Enviar</button>
+  <button class="botao-principal" id="botaoEnviarPedido" style="width: auto; padding: 10px 16px;">Enviar tudo</button>
 </div>
 
 <script src="app.js"></script>

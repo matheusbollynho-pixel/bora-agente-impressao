@@ -34,6 +34,9 @@ export interface ConfigAgente {
   // tela mostrar "conectado via login" em vez de "configurado manualmente"
   // quando quem tá vendo a tela não lembra como configurou da última vez.
   conectadoViaLogin: boolean
+  // Último IP da rede local em que o Modo Local ficou no ar — pra avisar o
+  // dono quando mudar (os celulares dos garçons guardam o endereço antigo).
+  ultimoIpModoLocal?: string
 }
 
 const IMPRESSORA_PADRAO: Omit<ConfigImpressora, "id" | "nome" | "token"> = {

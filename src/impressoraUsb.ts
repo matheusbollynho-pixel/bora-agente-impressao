@@ -73,12 +73,23 @@ export async function garantirCompartilhada(
   }
 }
 
+// Achado simulando um dia cheio: sem timeout aqui, uma impressora travada
+// (sem papel, spooler do Windows preso) deixava o "copy /b" pendurado pra
+// sempre — o pedido já tinha sido criado, mas a resposta pro garçom nunca
+// chegava, E o alerta vermelho de falha no Kanban (marcarFalhasImpressaoLocal)
+// nunca disparava, porque depende do await aqui rejeitar. Timeout força
+// falhar rápido em vez de travar mudo — mesmo espírito do timeout de 5s já
+// usado na impressora de rede (impressora.ts).
+const TIMEOUT_IMPRESSAO_USB_MS = 10_000
+
 export async function enviarParaImpressoraUsb(dados: Buffer, idImpressora: string): Promise<void> {
   const arquivoTemp = join(tmpdir(), `nosso-comanda-${randomUUID()}.prn`)
   await writeFile(arquivoTemp, dados)
   try {
     const caminhoRede = `\\\\localhost\\${nomeCompartilhamento(idImpressora)}`
-    const { stdout, stderr } = await execAsync(`cmd /c copy /b "${arquivoTemp}" "${caminhoRede}"`)
+    const { stdout, stderr } = await execAsync(`cmd /c copy /b "${arquivoTemp}" "${caminhoRede}"`, {
+      timeout: TIMEOUT_IMPRESSAO_USB_MS,
+    })
     if (stderr && !stdout.includes("copiado")) {
       throw new Error(stderr.trim() || "Falha ao enviar pra impressora")
     }

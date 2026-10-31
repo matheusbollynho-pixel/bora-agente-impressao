@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, dialog } from "electron"
+import { app, BrowserWindow, Menu, Notification, Tray, ipcMain, nativeImage, shell } from "electron"
 import { autoUpdater } from "electron-updater"
 import { join } from "path"
 import { appendFileSync } from "fs"
@@ -6,6 +6,7 @@ import { lerConfig, salvarConfig, configCompleta, novaImpressoraVazia, type Conf
 import { abrirLoginEBuscarTokens } from "./login-agente"
 import {
   iniciarPolling,
+  acordarPolling,
   imprimirTeste,
   buscarDadosRestaurante,
   buscarDadosPontoMototaxi,
@@ -15,13 +16,16 @@ import {
   type StatusPorImpressora,
 } from "./polling"
 import { detectarImpressorasNaRede } from "./deteccao"
+import { sincronizarCanaisTempoReal } from "./tempo-real"
 import { listarImpressorasWindows, garantirCompartilhada } from "./impressoraUsb"
 import { healthCheck } from "./health-check"
 import { registrarLog, limparLogsAntigos, lerLogsRecentes } from "./logger"
 import QRCode from "qrcode"
-import { iniciarServidorLocal, enderecosLan, PORTA_MODO_LOCAL } from "./servidor-local"
-import { sincronizarModoLocal, atualizarCacheModoLocal } from "./sync-modo-local"
+import { iniciarServidorLocal, enderecosLan, listarDispositivosConectados, PORTA_MODO_LOCAL } from "./servidor-local"
+import { sincronizarModoLocal, atualizarCacheModoLocal, checarMudancasModoLocal, informarEnderecoLocal, temPendenciasModoLocal } from "./sync-modo-local"
 import { mesaAbertaAtual, definirMesaAbertaLocal } from "./fila-local"
+import { abrirPainel, painelAoMudarConexao } from "./painel"
+import { vigiarImpressoras } from "./vigia-impressora"
 
 // Diagnóstico temporário do auto-update: checkForUpdatesAndNotify() só
 // mostra algo pro usuário quando a atualização já foi baixada com sucesso —
@@ -43,14 +47,45 @@ function logAtualizacao(mensagem: string): void {
 // abertura não seria suficiente.
 const INTERVALO_CHECAGEM_ATUALIZACAO_MS = 4 * 60 * 60 * 1000
 
-// Cardápio/mesas do Modo Local só precisam de dado "fresco o bastante" — o
-// servidor sempre recalcula preço na sincronização de qualquer forma.
-const INTERVALO_ATUALIZACAO_CACHE_MODO_LOCAL_MS = 5 * 60 * 1000
+// Preço/cardápio em si toleraria um intervalo bem mais largo (o servidor
+// sempre recalcula na sincronização de qualquer forma) — mas comandas
+// abertas e pedidosExistentes (itens já em andamento) também vêm desse
+// mesmo cache, e É esse pedaço que precisa estar fresco: achado real
+// testando — com 5 minutos, um pedido lançado online pouco antes da queda
+// nunca chegava a ser espelhado localmente, "sumindo" da visão offline.
+// 5s é o mesmo ritmo que o resto do sistema já usa sem problema (Kanban
+// local, tela do garçom, poll de segurança do painel online). A cada 5s
+// só roda a checagem leve (ver checarMudancasModoLocal), não o download
+// completo.
+const INTERVALO_ATUALIZACAO_CACHE_MODO_LOCAL_MS = 5 * 1000
+
+// Vigia global: sem isso, uma exceção não tratada em QUALQUER parte do app
+// (não só o servidor local) derruba o processo Electron inteiro por padrão
+// no Node — e esse processo é quem também faz a impressão normal, então uma
+// falha em código periférico (ex: geração de QR, log de atualização) não
+// pode tirar o restaurante inteiro do ar no meio do serviço. Só loga e
+// mantém o processo de pé; não tenta "consertar" o estado automaticamente
+// além disso — é rede de segurança, não recuperação de todo tipo de erro.
+process.on("uncaughtException", (erro) => {
+  registrarLog(
+    "erro",
+    "sistema",
+    `Exceção não tratada no processo principal — agente segue rodando. ${erro instanceof Error ? erro.stack ?? erro.message : erro}`,
+  )
+})
+process.on("unhandledRejection", (motivo) => {
+  registrarLog(
+    "erro",
+    "sistema",
+    `Promise rejeitada sem tratamento — agente segue rodando. ${motivo instanceof Error ? motivo.stack ?? motivo.message : motivo}`,
+  )
+})
 
 let janela: BrowserWindow | null = null
 let tray: Tray | null = null
 let statusPorImpressora: StatusPorImpressora = {}
 let atualizacaoBaixada = false
+let alertaImpressoraAtual: string | null = null
 let online = true
 
 const rotuloStatus: Record<StatusAgente, string> = {
@@ -107,6 +142,80 @@ function criarJanela(): void {
   })
 }
 
+// O roteador pode dar outro IP pro PC depois de reiniciar (DHCP) — e os
+// celulares dos garçons continuam abrindo o endereço antigo, que não
+// responde mais. Não dá pra consertar do lado do celular; o que dá é avisar
+// o dono na hora, com o endereço novo, em vez de ele descobrir quando o
+// garçom reclamar. A solução definitiva é reservar o IP no roteador.
+let enderecoInformadoEm = 0
+let enderecoInformado: string | null = null
+
+function vigiarEnderecoModoLocal(): void {
+  const ip = enderecosLan()[0]
+  if (!ip) return
+  // Nuvem sempre sabendo o IP atual (link inteligente do garçom): manda
+  // quando muda e reforça a cada 10 min (se falhou por falta de internet,
+  // vai na próxima).
+  if ((enderecoInformado !== ip || Date.now() - enderecoInformadoEm > 10 * 60_000) && healthCheck.estaOnline()) {
+    informarEnderecoLocal(ip)
+      .then((ok) => {
+        if (ok) {
+          enderecoInformado = ip
+          enderecoInformadoEm = Date.now()
+        }
+      })
+      .catch(() => {})
+  }
+  const config = lerConfig()
+  if (config.ultimoIpModoLocal === ip) return
+  const anterior = config.ultimoIpModoLocal
+  config.ultimoIpModoLocal = ip
+  salvarConfig(config)
+  if (!anterior || !config.tokenModoLocal) return
+
+  const url = `http://${ip}:${PORTA_MODO_LOCAL}`
+  registrarLog(
+    "aviso",
+    "sistema",
+    `Endereço do Modo Local mudou: era http://${anterior}:${PORTA_MODO_LOCAL}, agora ${url}. Os garçons precisam escanear o QR novo.`,
+  )
+  const aviso = new Notification({
+    title: "Nosso — o endereço do Modo Local mudou",
+    body: `Agora é ${url}. Os celulares dos garçons precisam escanear o QR novo (aba Modo Local).`,
+    icon: caminhoIcone(),
+  })
+  aviso.on("click", () => criarJanela())
+  aviso.show()
+  criarJanela()
+}
+
+let janelaAlertaImpressora: BrowserWindow | null = null
+
+function mostrarJanelaAlertaImpressora(alerta: string): void {
+  shell.beep()
+  janelaAlertaImpressora?.close()
+  const escapar = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string)
+  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;font-family:Segoe UI,sans-serif;background:#4a1418;color:#ffd7d9;display:flex;flex-direction:column;justify-content:center;height:100vh;padding:18px;box-sizing:border-box;border:2px solid #e2555c">
+<div style="font-size:17px;font-weight:700;color:#fff;margin-bottom:8px">🖨 Impressora parada</div>
+<div style="font-size:14px;line-height:1.4">${escapar(alerta.replace(/^🖨\s*/, ""))}</div>
+<button onclick="window.close()" style="margin-top:14px;align-self:flex-end;background:#e2555c;color:#fff;border:0;border-radius:8px;padding:8px 18px;font-size:14px;cursor:pointer">Entendi</button></body>`
+  janelaAlertaImpressora = new BrowserWindow({
+    width: 460,
+    height: 210,
+    alwaysOnTop: true,
+    frame: false,
+    resizable: false,
+    skipTaskbar: false,
+    title: "Nosso — impressora parada",
+    icon: caminhoIcone(),
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  })
+  janelaAlertaImpressora.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`)
+  janelaAlertaImpressora.on("closed", () => {
+    janelaAlertaImpressora = null
+  })
+}
+
 function atualizarTray(): void {
   if (!tray) return
   const { status, detalhe } = agregarStatus(statusPorImpressora)
@@ -115,31 +224,21 @@ function atualizarTray(): void {
   // aviso aqui não promete "continua imprimindo offline", só deixa claro
   // pro dono que o agente sabe que caiu e vai voltar sozinho quando a
   // internet voltar, em vez de ficar em silêncio e ele achar que travou.
-  tray.setToolTip(online ? base : `${base} — 🔴 Sem internet (não recebe pedidos novos)`)
+  const comAlerta = alertaImpressoraAtual ? `${base} — 🖨 IMPRESSORA PARADA` : base
+  tray.setToolTip(online ? comAlerta : `${comAlerta} — 🔴 Sem internet (não recebe pedidos novos)`)
 }
 
 function criarTray(): void {
   const icone = nativeImage.createFromPath(caminhoIcone())
   tray = new Tray(icone)
   const menu = Menu.buildFromTemplate([
+    { label: "Abrir painel", click: () => abrirPainel() },
     { label: "Configurações", click: () => criarJanela() },
     { type: "separator" },
     {
       label: "Sair",
       click: () => {
-        if (atualizacaoBaixada) {
-          // app.exit() pula os eventos de quit que o electron-updater usa
-          // pra instalar — aqui a janela é destruída na força (ignora o
-          // preventDefault de "esconder ao fechar") pra não travar o
-          // quitAndInstall, que precisa fechar o app de verdade.
-          janela?.destroy()
-          janela = null
-          // Silencioso (sem tela de instalador) e força reabrir depois —
-          // o dono do restaurante não deveria precisar clicar em nada pra
-          // atualizar, só ver o app fechar e voltar sozinho.
-          autoUpdater.quitAndInstall(true, true)
-          return
-        }
+        if (atualizacaoBaixada) return instalarAtualizacaoAgora()
         app.exit(0)
       },
     },
@@ -149,13 +248,55 @@ function criarTray(): void {
   tray.on("click", () => criarJanela())
 }
 
+// Uma cópia só do agente: duas rodando (atalho clicado de novo, por
+// exemplo) brigariam pela porta do Modo Local e imprimiriam em dobro. A
+// segunda só avisa a primeira, que abre o painel.
+// Sem isso o Windows não mostra as notificações (aviso de impressora
+// parada / IP mudou) — mesmo id do instalador (package.json build.appId).
+app.setAppUserModelId("com.nosso.agenteimpressao")
+
+const ehInstanciaPrincipal = app.requestSingleInstanceLock()
+if (!ehInstanciaPrincipal) app.exit(0)
+app.on("second-instance", () => {
+  if (configCompleta(lerConfig())) abrirPainel()
+  else criarJanela()
+})
+
 app.whenReady().then(async () => {
+  if (!ehInstanciaPrincipal) return
   app.setLoginItemSettings({ openAtLogin: true })
 
   limparLogsAntigos()
   criarTray()
 
   const config = lerConfig()
+
+  // Modo Local sobe ANTES de qualquer chamada de internet: é justamente
+  // quando a internet caiu que o garçom precisa dele.
+  iniciarServidorLocal()
+  vigiarEnderecoModoLocal()
+  setInterval(vigiarEnderecoModoLocal, 60_000)
+
+  // Impressora USB parada (fila do Windows não anda) — avisa no PC na hora
+  // que trava; o app do garçom e o Kanban mostram pelo /api/estado.
+  vigiarImpressoras((alerta, novaTravada) => {
+    alertaImpressoraAtual = alerta
+    atualizarTray()
+    if (!alerta) {
+      janelaAlertaImpressora?.close()
+      return
+    }
+    if (!novaTravada) return
+    // Notificação do Windows sozinha não basta: muita gente tem as
+    // notificações desligadas no sistema (o PC de teste tinha). A janelinha
+    // por cima de tudo aparece sempre.
+    mostrarJanelaAlertaImpressora(alerta)
+    if (Notification.isSupported()) {
+      const aviso = new Notification({ title: "Nosso — impressora não está imprimindo", body: alerta, icon: caminhoIcone() })
+      aviso.on("click", () => criarJanela())
+      aviso.show()
+    }
+  })
 
   // Roda ANTES da checagem de "config completa" logo abaixo — se remover a
   // última impressora válida, a janela deve abrir sozinha avisando que
@@ -212,17 +353,26 @@ app.whenReady().then(async () => {
     )
     atualizarTray()
     janela?.webContents.send("status-conexao", { online: estaOnline })
+    painelAoMudarConexao(estaOnline)
     if (estaOnline) {
       atualizarCacheModoLocal().catch(() => {})
       sincronizarModoLocal().catch(() => {})
     }
   })
 
-  iniciarServidorLocal()
   atualizarCacheModoLocal().catch(() => {})
   setInterval(() => {
-    if (online) atualizarCacheModoLocal().catch(() => {})
+    if (online) checarMudancasModoLocal().catch(() => {})
   }, INTERVALO_ATUALIZACAO_CACHE_MODO_LOCAL_MS)
+
+  // Aviso do banco = algo mudou: imprime e atualiza o Modo Local na hora, sem
+  // esperar o ciclo de 5s (que continua rodando como rede de segurança).
+  const aoMudarNoServidor = () => {
+    acordarPolling()
+    checarMudancasModoLocal().catch(() => {})
+  }
+  sincronizarCanaisTempoReal(aoMudarNoServidor)
+  setInterval(() => sincronizarCanaisTempoReal(aoMudarNoServidor), 30_000)
 
   iniciarPolling({
     onStatus: (status) => {
@@ -245,6 +395,7 @@ app.whenReady().then(async () => {
       logAtualizacao(`checkForUpdatesAndNotify rejeitou: ${erro instanceof Error ? erro.stack ?? erro.message : erro}`)
     })
   }, INTERVALO_CHECAGEM_ATUALIZACAO_MS)
+  setInterval(tentarInstalarAtualizacaoDeMadrugada, 15 * 60 * 1000)
 })
 
 autoUpdater.on("checking-for-update", () => {
@@ -263,14 +414,42 @@ autoUpdater.on("download-progress", (progresso) => {
   logAtualizacao(`Baixando atualização... ${Math.round(progresso.percent)}%`)
 })
 
+function instalarAtualizacaoAgora(): void {
+  // app.exit() pula os eventos de quit que o electron-updater usa pra
+  // instalar — aqui a janela é destruída na força (ignora o preventDefault
+  // de "esconder ao fechar") pra não travar o quitAndInstall, que precisa
+  // fechar o app de verdade. Silencioso (sem tela de instalador) e força
+  // reabrir depois — o dono não precisa clicar em nada.
+  janela?.destroy()
+  janela = null
+  autoUpdater.quitAndInstall(true, true)
+}
+
+// Antes a atualização só instalava se alguém clicasse "Sair" na bandeja —
+// num agente que fica ligado direto isso nunca acontecia (PC de teste ficou
+// meses na 1.2.3 com a 1.2.5 baixada). Instala sozinho de madrugada
+// (restaurante fechado), e só se o Modo Local não tem nada esperando subir.
+function tentarInstalarAtualizacaoDeMadrugada(): void {
+  if (!atualizacaoBaixada) return
+  const hora = Number(new Intl.DateTimeFormat("pt-BR", { hour: "numeric", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(new Date()))
+  if (hora < 3 || hora >= 5) return
+  if (temPendenciasModoLocal()) {
+    logAtualizacao("Atualização adiada: Modo Local ainda tem pendências pra sincronizar.")
+    return
+  }
+  logAtualizacao("Instalando atualização automaticamente (madrugada).")
+  instalarAtualizacaoAgora()
+}
+
 autoUpdater.on("update-downloaded", (info) => {
   atualizacaoBaixada = true
   logAtualizacao(`Atualização v${info.version} baixada, pronta pra instalar.`)
 })
 
 autoUpdater.on("error", (erro) => {
+  // Só log — antes abria uma janela de erro na tela do dono toda vez que a
+  // internet caía (ERR_NAME_NOT_RESOLVED), justo na hora da queda.
   logAtualizacao(`ERRO no auto-update: ${erro.stack ?? erro.message}`)
-  dialog.showErrorBox("Nosso — erro ao verificar atualização", erro.message)
 })
 
 app.on("window-all-closed", () => {
@@ -464,14 +643,61 @@ ipcMain.handle("login-agente", async () => {
   return { ok: true as const, dados, impressorasAdicionadas: adicionadas }
 })
 
+// Devolve a imagem do QR E o link em texto — o link também aparece na tela
+// (abaixo do QR) pra quem não tem como escanear digitar/copiar na mão.
 ipcMain.handle("qr-modo-local", async () => {
   const token = lerConfig().tokenModoLocal
   const enderecos = enderecosLan()
   if (!token || enderecos.length === 0) return null
-  const url = `http://${enderecos[0]}:${PORTA_MODO_LOCAL}/?token=${encodeURIComponent(token)}`
+  // QR = link inteligente (nosso.food/g/<token>): sempre acha o IP atual do
+  // PC, mesmo se o roteador trocar. O endereço direto fica embaixo pra
+  // configurar um celular sem internet nenhuma.
+  const url = `https://nosso.food/g/${encodeURIComponent(token)}`
+  const urlDireto = `http://${enderecos[0]}:${PORTA_MODO_LOCAL}/?token=${encodeURIComponent(token)}`
   try {
-    return await QRCode.toDataURL(url, { width: 220, margin: 1 })
+    return { dataUrl: await QRCode.toDataURL(url, { width: 220, margin: 1 }), url, urlDireto }
   } catch {
     return null
   }
 })
+
+// Mesma ideia do QR do garçom, apontando pra /kanban em vez de /  — pra
+// montar um tablet/monitor na cozinha só escaneando, sem digitar token.
+ipcMain.handle("qr-kanban-local", async () => {
+  const token = lerConfig().tokenModoLocal
+  const enderecos = enderecosLan()
+  if (!token || enderecos.length === 0) return null
+  const url = `http://${enderecos[0]}:${PORTA_MODO_LOCAL}/kanban?token=${encodeURIComponent(token)}`
+  try {
+    return { dataUrl: await QRCode.toDataURL(url, { width: 220, margin: 1 }), url }
+  } catch {
+    return null
+  }
+})
+
+// Pra quem já está sentado no próprio PC (não precisa de celular pra
+// escanear QR) — abre o Kanban direto no navegador padrão do Windows, já
+// logado. Usa localhost em vez do IP da LAN: o agente escuta em 0.0.0.0,
+// então localhost sempre funciona nessa mesma máquina, mesmo sem rede.
+ipcMain.handle("abrir-kanban-local", async () => {
+  const token = lerConfig().tokenModoLocal
+  if (!token) return { ok: false as const, erro: "Configura o token de Modo Local primeiro." }
+  const url = `http://localhost:${PORTA_MODO_LOCAL}/kanban?token=${encodeURIComponent(token)}`
+  await shell.openExternal(url)
+  return { ok: true as const }
+})
+
+// Mesma ideia, pra tela de lançar pedido/mesas (a mesma que o garçom usa no
+// celular) — útil pro dono controlar mesas direto do próprio PC também, sem
+// precisar de um segundo aparelho.
+ipcMain.handle("abrir-modo-local", async () => {
+  const token = lerConfig().tokenModoLocal
+  if (!token) return { ok: false as const, erro: "Configura o token de Modo Local primeiro." }
+  const url = `http://localhost:${PORTA_MODO_LOCAL}/?token=${encodeURIComponent(token)}`
+  await shell.openExternal(url)
+  return { ok: true as const }
+})
+
+// Lista de quem está usando o Modo Local agora — a tela de Configurações
+// chama isso de tempos em tempos pra mostrar "3 aparelhos ativos".
+ipcMain.handle("dispositivos-locais-conectados", () => listarDispositivosConectados())

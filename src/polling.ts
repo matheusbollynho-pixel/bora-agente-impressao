@@ -1,7 +1,15 @@
 import { lerConfig, impressoraCompleta, type ConfigAgente, type ConfigImpressora } from "./config"
-import { montarComanda, montarTiqueteMototaxi, type DadosRestauranteImpressao, type PedidoParaImprimir } from "./escpos"
+import {
+  montarComanda,
+  montarCupomCodigoComanda,
+  montarTiqueteMototaxi,
+  type CodigoComandaParaImprimir,
+  type DadosRestauranteImpressao,
+  type PedidoParaImprimir,
+} from "./escpos"
 import { enviarParaImpressora } from "./impressora"
 import { enviarParaImpressoraUsb } from "./impressoraUsb"
+import { conferirDepoisDeImprimir } from "./vigia-impressora"
 import { supabase } from "./supabase"
 import { registrarLog } from "./logger"
 
@@ -56,8 +64,31 @@ async function loop(callbacks: Callbacks): Promise<void> {
   }
 }
 
+// Aviso de tempo real (tempo-real.ts) chegou: corta a espera e roda a
+// próxima rodada já. Se chegar no meio de uma rodada, marca pra não esperar
+// depois dela — senão o pedido que gerou o aviso só sairia 5s depois.
+let acordarEspera: (() => void) | null = null
+let acordarPendente = false
+
+export function acordarPolling(): void {
+  if (acordarEspera) acordarEspera()
+  else acordarPendente = true
+}
+
 function esperar(ms: number): Promise<void> {
-  return new Promise((resolver) => setTimeout(resolver, ms))
+  if (acordarPendente) {
+    acordarPendente = false
+    return Promise.resolve()
+  }
+  return new Promise((resolver) => {
+    const id = setTimeout(fim, ms)
+    function fim() {
+      clearTimeout(id)
+      acordarEspera = null
+      resolver()
+    }
+    acordarEspera = fim
+  })
 }
 
 // Melhor esforço, igual o heartbeat — reportar a falha não pode gerar uma
@@ -72,6 +103,8 @@ function registrarErroServidor(token: string, mensagem: string): void {
 export async function enviarComanda(impressora: ConfigImpressora, comanda: Buffer): Promise<void> {
   if (impressora.tipoConexao === "usb") {
     await enviarParaImpressoraUsb(comanda, impressora.id)
+    // Windows aceitar na fila não é papel saindo — confere daqui a pouco.
+    conferirDepoisDeImprimir(impressora)
     return
   }
   await enviarParaImpressora(impressora.impressoraHost, impressora.impressoraPorta, comanda)
@@ -157,11 +190,17 @@ async function processarImpressora(
   }
 
   // Melhor esforço — se o heartbeat falhar (ex: sem internet momentânea),
-  // não deve travar a rodada de impressão em si.
-  supabase.rpc("registrar_heartbeat_agente", { p_token: impressora.token }).then(
-    () => {},
-    () => {},
-  )
+  // não deve travar a rodada de impressão em si. A cada 30s, não a cada
+  // rodada de 5s: o painel só considera offline depois de 2 min, e cada
+  // chamada conta no egress do Supabase (~17 mil por dia por impressora).
+  const agora = Date.now()
+  if (agora - (ultimoHeartbeatPorImpressora.get(impressora.id) ?? 0) >= INTERVALO_HEARTBEAT_MS) {
+    ultimoHeartbeatPorImpressora.set(impressora.id, agora)
+    supabase.rpc("registrar_heartbeat_agente", { p_token: impressora.token }).then(
+      () => {},
+      () => ultimoHeartbeatPorImpressora.delete(impressora.id),
+    )
+  }
 
   const { data, error } = await supabase.rpc("pedidos_pendentes_impressao", { p_token: impressora.token })
 
@@ -170,9 +209,6 @@ async function processarImpressora(
   }
 
   const pedidos = (data ?? []) as PedidoParaImprimir[]
-  if (pedidos.length === 0) {
-    return { status: "ocioso" }
-  }
 
   // Imprime um de cada vez, em ordem — se um falhar, para a rodada dessa
   // impressora (não pula pro próximo) pra não embaralhar a ordem de
@@ -208,6 +244,53 @@ async function processarImpressora(
     }
   }
 
+  return processarCodigosComanda(config, impressora, aoComecarImprimir)
+}
+
+// Cupons de código de comanda pendentes — cliente abriu a comanda pelo QR da
+// mesa com confirmação de comanda ligada, e o garçom precisa do papel com o
+// código pra levar até a mesa. O servidor só devolve isso pra o setor
+// principal (evita uma cópia por impressora), então aqui não tem filtro de
+// setor. Mesma invariante da comanda: só marca impresso DEPOIS do envio
+// físico ter sucesso; para a rodada no primeiro erro.
+async function processarCodigosComanda(
+  config: ConfigAgente,
+  impressora: ConfigImpressora,
+  aoComecarImprimir: () => void,
+): Promise<{ status: StatusAgente; detalhe?: string }> {
+  const { data, error } = await supabase.rpc("comandas_codigo_pendente_impressao", { p_token: impressora.token })
+
+  if (error) {
+    return { status: "erro", detalhe: error.message }
+  }
+
+  const codigos = (data ?? []) as CodigoComandaParaImprimir[]
+  if (codigos.length === 0) {
+    return { status: "ocioso" }
+  }
+
+  for (const codigo of codigos) {
+    try {
+      aoComecarImprimir()
+      const cupom = montarCupomCodigoComanda({ nome: config.nomeRestaurante }, codigo)
+      await enviarComanda(impressora, cupom)
+
+      const { error: erroMarcar } = await supabase.rpc("marcar_codigo_comanda_impresso", {
+        p_comanda_id: codigo.comanda_id,
+        p_token: impressora.token,
+      })
+      if (erroMarcar) {
+        const mensagem = `Código impresso mas não confirmado: ${erroMarcar.message}`
+        registrarErroServidor(impressora.token, mensagem)
+        return { status: "erro", detalhe: mensagem }
+      }
+    } catch (erro) {
+      const mensagem = erro instanceof Error ? erro.message : "Falha ao imprimir código"
+      registrarErroServidor(impressora.token, mensagem)
+      return { status: "erro", detalhe: mensagem }
+    }
+  }
+
   return { status: "ocioso" }
 }
 
@@ -216,6 +299,8 @@ async function processarImpressora(
 // mesmo log a cada 5s enquanto o problema persiste (o arquivo de log
 // ficaria ilegível de tão repetitivo).
 const ultimoStatusPorImpressora: StatusPorImpressora = {}
+const INTERVALO_HEARTBEAT_MS = 30_000
+const ultimoHeartbeatPorImpressora = new Map<string, number>()
 
 function logarTransicaoDeStatus(impressora: ConfigImpressora, novo: { status: StatusAgente; detalhe?: string }): void {
   const anterior = ultimoStatusPorImpressora[impressora.id]?.status
